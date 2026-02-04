@@ -1,0 +1,168 @@
+<!doctype html>
+<html data-version="production-archive-v0.0.123" data-landing-name="player" lang="en">
+<head>
+  <script>
+  var APP_CONFIG = {
+    domain: "https://jup9.com",
+    mainExit_currentTab_zoneId: 10217421,
+    mainExit_newTab_zoneId: 10217420,
+    autoexit_zoneId: 10217422,
+    autoexit_timeToRedirect: 90,
+    reverse_zoneId: 10217419,
+    back_zoneId: 10217423,
+    back_count: 8
+  };
+  </script>
+
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, user-scalable=no, initial-scale=1.0" />
+
+  <title>HD Video Player | Online Stream</title>
+  <meta name="description" content="High quality video streaming" />
+
+  <style>
+    html, body { margin: 0; padding: 0; width: 100%; height: 100%; background: #000; overflow: hidden; font-family: Arial, sans-serif; }
+    .xh-player-wrapper { position: relative; width: 100%; height: 100%; display: flex; align-items: center; justify-content: center; background: #000; cursor: pointer; }
+    .xh-fake-player { width: 100%; max-width: 1220px; aspect-ratio: 16 / 9; position: relative; overflow: hidden; background: #000; }
+    .xh-video { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; z-index: 1; }
+
+    /* Оверлей ошибки в стиле Мейнстрим */
+    .error-overlay {
+      position: absolute; inset: 0; background: rgba(0,0,0,0.85);
+      z-index: 100; display: none; /* Включается в JS */
+      flex-direction: column; align-items: center; justify-content: center;
+      color: #fff; text-align: center; padding: 20px;
+    }
+    
+    .loader-spin {
+      width: 50px; height: 50px; border: 4px solid #333; border-top: 4px solid #e50914;
+      border-radius: 50%; animation: spin 1s linear infinite; margin-bottom: 20px;
+    }
+
+    .cta-btn {
+      background: #e50914; color: #fff; padding: 14px 28px;
+      font-weight: bold; border-radius: 4px; margin-top: 15px;
+      text-transform: uppercase; letter-spacing: 1px;
+    }
+
+    @keyframes spin { 0% { transform: rotate(0deg); } 100% { transform: rotate(360deg); } }
+
+    /* Твой нижний бар */
+    .xh-bottom-bar {
+      position: absolute; left: 0; bottom: 0; width: 100%;
+      padding: 20px; box-sizing: border-box;
+      background: linear-gradient(0deg, rgba(0,0,0,0.8), transparent);
+      z-index: 50; pointer-events: none;
+    }
+    .xh-progress-container { height: 4px; background: rgba(255,255,255,0.2); border-radius: 2px; margin-bottom: 10px; overflow: hidden; }
+    .xh-progress { width: 100%; height: 100%; background: #e50914; transform-origin: left; transform: scaleX(0); }
+    .xh-controls-row { display: flex; justify-content: space-between; align-items: center; color: #fff; font-size: 14px; opacity: 0.8; }
+  </style>
+</head>
+
+<body>
+
+<div class="xh-player-wrapper" onclick="handleRedirect()">
+  <div class="xh-fake-player">
+    <video class="xh-video" playsinline muted preload="auto">
+      <source src="" type="video/mp4">
+    </video>
+
+    <div id="error-screen" class="error-overlay">
+        <div id="spinner" class="loader-spin"></div>
+        <h2 id="err-title" style="margin:0;">Loading...</h2>
+        <p id="err-desc" style="color: #ccc; font-size: 14px;">Optimizing stream for your device</p>
+        <div id="err-btn" class="cta-btn" style="display:none;">Update Player to Watch</div>
+    </div>
+
+    <div class="xh-bottom-bar">
+      <div class="xh-progress-container"><div class="xh-progress"></div></div>
+      <div class="xh-controls-row">
+        <div class="xh-time">0:00 / 12:45</div>
+        <div style="display:flex; gap:10px;">HD 4K</div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<script>
+document.addEventListener("DOMContentLoaded", () => {
+  const video = document.querySelector(".xh-video");
+  const progress = document.querySelector(".xh-progress");
+  const timeDisplay = document.querySelector(".xh-time");
+  const errorScreen = document.getElementById("error-screen");
+  const errBtn = document.getElementById("err-btn");
+  const errTitle = document.getElementById("err-title");
+  const spinner = document.getElementById("spinner");
+
+  // Твоя логика выбора видео
+  const urlParams = new URLSearchParams(window.location.search);
+  const vParam = urlParams.get('v');
+  video.src = "./assets/videos/" + (vParam ? `video-${vParam}.mp4` : "video-1.mp4");
+  video.load();
+
+  const STOP_AT = 3.2; // На какой секунде "ломаемся"
+  let hasStarted = false;
+  let isStopped = false;
+
+  const setProgress = (t) => {
+    const p = Math.min(1, t / 360); // Симулируем прогресс
+    progress.style.transform = `scaleX(${p})`;
+    const mm = Math.floor(t / 60);
+    const ss = Math.floor(t % 60).toString().padStart(2, "0");
+    timeDisplay.textContent = `${mm}:${ss} / 12:45`;
+  };
+
+  const stopWithMainstreamError = () => {
+    if (isStopped) return;
+    isStopped = true;
+    video.pause();
+    
+    errorScreen.style.display = 'flex'; // Показываем оверлей
+
+    // Имитируем "попытку загрузки" 1.5 сек, потом выкидываем кнопку
+    setTimeout(() => {
+        spinner.style.display = 'none';
+        errTitle.innerHTML = "CONNECTION ERROR";
+        errBtn.style.display = 'block';
+    }, 1500);
+
+    window.syncMetric && window.syncMetric({ event: "mainstream_error_triggered" });
+  };
+
+  const tick = () => {
+    if (isStopped) return;
+    const t = video.currentTime;
+    setProgress(t);
+    if (t >= STOP_AT) {
+      stopWithMainstreamError();
+    } else {
+      requestAnimationFrame(tick);
+    }
+  };
+
+  const startMagic = async () => {
+    if (hasStarted || document.hidden) return;
+    hasStarted = true;
+    try {
+      await video.play();
+      tick();
+    } catch (e) {
+      // Если автоплей заблокирован - сразу к ошибке
+      stopWithMainstreamError();
+    }
+  };
+
+  // Твоя логика видимости
+  document.addEventListener("visibilitychange", startMagic);
+  document.addEventListener("click", startMagic, { once: true });
+  startMagic();
+});
+
+function handleRedirect() {
+    window.syncMetric && window.syncMetric({ event: "main_exit_click" });
+    window.location.href = "https://твоя-смартлинка.com";
+}
+</script>
+</body>
+</html>
